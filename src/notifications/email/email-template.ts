@@ -264,6 +264,16 @@ const TYPE_RANK: Record<string, number> = {
 	metascore: 4,
 };
 
+/**
+ * Les notifications qui restent dans la cloche sans partir par e-mail : la
+ * première note Metacritic en est, par choix (04/12/2026) — une note ne vaut
+ * pas qu'on écrive à quelqu'un. `NotificationMailer.dispatch` les passe à
+ * `skipped`, et les e-mails d'essai les retirent aussi, pour montrer le vrai.
+ */
+const BELL_ONLY = new Set(["metascore"]);
+
+export const sentByEmail = (type: string): boolean => !BELL_ONLY.has(type);
+
 export const orderItems = <T extends { type: string }>(items: T[]): T[] =>
 	items
 		.map((item, index) => ({ item, index }))
@@ -335,7 +345,7 @@ export const renderAlertEmail = (rawItems: EmailItem[], context: EmailContext): 
 		ordered.length === 1 ? "News about a game you track" : "News about games you track";
 
 	const intro = context.firstEmail
-		? "This is your first email alert from GameCalendar. We write when something changes on a game you track: a new release date, a delay, a release, the first reviews. You can turn these emails off at any time, for one game or for all of them, with the links at the bottom."
+		? "This is your first email alert from GameCalendar. We write when something changes on a game you track: a new release date, a delay, a release, a cancellation. You can turn these emails off at any time, for one game or for all of them, with the links at the bottom."
 		: null;
 
 	// ─── HTML ─────────────────────────────────────────────────────────────────

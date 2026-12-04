@@ -10,7 +10,7 @@ import { createHash } from "crypto";
 import { PrismaService } from "../../prisma/prisma.service";
 import { sampleNotifications } from "../notification-samples";
 import { BrevoClient, OutgoingEmail, SendResult, TEST_RECIPIENT } from "./brevo.client";
-import { EmailItem, renderAlertEmail } from "./email-template";
+import { EmailItem, renderAlertEmail, sentByEmail } from "./email-template";
 import { unsubscribeToken } from "./email-tokens";
 
 /**
@@ -55,7 +55,7 @@ export interface DispatchResult {
  * Passe juste après celle des notifications : chaque ligne `pending` part dans
  * un seul message par compte, ou passe à `skipped` si la personne n'en veut
  * pas (alertes coupées, jeu exclu ou retiré des favoris, aucun e-mail
- * vérifié). Le réglage est relu au moment d'envoyer, pas à la création de la
+ * vérifié) ou si son type reste dans la cloche (`sentByEmail`). Le réglage est relu au moment d'envoyer, pas à la création de la
  * notification : couper les e-mails à 10 h arrête aussi ce qui attendait.
  */
 @Injectable()
@@ -132,6 +132,7 @@ export class NotificationMailer {
 				const user = group[0].user;
 				const wanted = group.filter(
 					(row) =>
+						sentByEmail(row.type) &&
 						!!user.email &&
 						user.emailNotifications &&
 						gameWanted.get(`${userId}:${row.igdbGameId}`) === true
@@ -323,7 +324,9 @@ export class NotificationMailer {
 		});
 		if (favorites.length === 0) throw new BadRequestException(noFavorites);
 
-		const items = sampleNotifications(favorites, now);
+		// Ce que la cloche montre, moins ce qui n'y part jamais par e-mail : l'essai
+		// doit ressembler à ce que les inscrits reçoivent.
+		const items = sampleNotifications(favorites, now).filter((item) => sentByEmail(item.type));
 		// Sans adresse, le message se construit quand même : l'aperçu de
 		// `testEmail` et l'essai de /admin n'en ont pas besoin.
 		const email = this.compose({ ...user, email: user.email ?? "" }, items, now);

@@ -6,6 +6,7 @@ import {
 	orderItems,
 	readableLabel,
 	renderAlertEmail,
+	sentByEmail,
 	subjectOf,
 } from "./email-template";
 
@@ -113,6 +114,17 @@ describe("orderItems and subjectOf", () => {
 		expect(subjectOf([a, b], now)).toBe("Updates on A and B");
 		expect(subjectOf([a, b, c], now)).toBe("Updates on A, B and C");
 		expect(subjectOf([a, b, c, d], now)).toBe("Updates on A, B and 2 more games");
+	});
+});
+
+describe("sentByEmail", () => {
+	it("keeps the first Metascore in the bell only", () => {
+		expect(sentByEmail("metascore")).toBe(false);
+	});
+
+	it("emails every change of date, release and cancellation", () => {
+		for (const type of ["date_changed", "release_soon", "released", "cancelled"])
+			expect(sentByEmail(type)).toBe(true);
 	});
 });
 
