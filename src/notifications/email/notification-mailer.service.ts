@@ -1,4 +1,11 @@
-import { BadRequestException, Injectable, Logger, NotFoundException } from "@nestjs/common";
+import {
+	BadGatewayException,
+	BadRequestException,
+	Injectable,
+	Logger,
+	NotFoundException,
+	ServiceUnavailableException,
+} from "@nestjs/common";
 import { createHash } from "crypto";
 import { PrismaService } from "../../prisma/prisma.service";
 import { sampleNotifications } from "../notification-samples";
@@ -228,22 +235,11 @@ export class NotificationMailer {
 	 * est demandé, compte quand même dans le plafond du jour.
 	 */
 	async testEmail(userId: string, send: boolean, now = new Date()) {
-		const user = await this.prisma.user.findUnique({
-			where: { id: userId },
-			select: { id: true, email: true, displayName: true, lastEmailAt: true },
-		});
-		if (!user) throw new NotFoundException();
-
-		const favorites = await this.prisma.favorite.findMany({
-			where: { userId },
-			orderBy: { createdAt: "desc" },
-			select: { igdbGameId: true, gameName: true, coverUrl: true },
-		});
-		if (favorites.length === 0) throw new BadRequestException("Track at least one game first");
-
-		const items = sampleNotifications(favorites, now);
-		const recipient = { ...user, email: user.email ?? "" };
-		const email = this.compose(recipient, items, now);
+		const { user, email } = await this.sampleEmail(
+			userId,
+			"Track at least one game first",
+			now
+		);
 
 		let sent: SendResult | null = null;
 		let reason: string | null = null;
@@ -266,5 +262,71 @@ export class NotificationMailer {
 			sent: sent === "sent",
 			reason,
 		};
+	}
+
+	/**
+	 * L'e-mail de test de /admin, là où `DEV_TOOLS` n'existe pas : le même que
+	 * `testEmail`, construit sur les likes d'un inscrit, mais **toujours** vers
+	 * la boîte de test, quel que soit `TEST_EMAIL`. Ses dates sont inventées :
+	 * il n'a rien à faire chez la personne dont il emprunte les likes — qui
+	 * n'a d'ailleurs pas besoin d'adresse pour servir.
+	 *
+	 * Comme `testEmail` : ni espacement de 6 h ni `lastEmailAt`, pour qu'un
+	 * essai ne retarde pas la prochaine vraie alerte de l'inscrit ; le plafond
+	 * du jour, lui, compte. Les échecs sont des erreurs HTTP, que le BFF relaie
+	 * telles quelles à /admin.
+	 */
+	async adminTestEmail(userId: string, now = new Date()) {
+		const { user, email } = await this.sampleEmail(
+			userId,
+			"Cet inscrit n'a aucun jeu liké : rien pour remplir l'e-mail.",
+			now
+		);
+		if (!this.brevo.configured)
+			throw new ServiceUnavailableException("BREVO_API_KEY absente : rien ne peut partir.");
+
+		const subject = `[TEST · ${user.displayName}] ${email.subject}`;
+		const result = await this.brevo.send({
+			...email,
+			// Adressé d'emblée à la boîte de test : `redirectForTest` le laisse
+			// alors passer tel quel, sans second préfixe.
+			to: { email: TEST_RECIPIENT, name: user.displayName.slice(0, MAX_NAME_LENGTH) },
+			subject,
+			tags: ["notifications", "test"],
+		});
+
+		if (result === "rejected")
+			throw new BadGatewayException("Brevo a refusé cet e-mail (voir le journal du NestJS).");
+		if (result === "retry") {
+			const until = this.brevo.pausedUntil;
+			throw new ServiceUnavailableException(
+				until
+					? `Envoi suspendu jusqu'à ${until.toISOString().slice(11, 16)} UTC : plafond du jour atteint ou erreur de Brevo (voir le journal du NestJS).`
+					: "Brevo n'a pas pu être joint (voir le journal du NestJS)."
+			);
+		}
+		return { to: TEST_RECIPIENT, subject };
+	}
+
+	/** Les échantillons de la cloche mis en e-mail, sur les vrais likes du compte. */
+	private async sampleEmail(userId: string, noFavorites: string, now: Date) {
+		const user = await this.prisma.user.findUnique({
+			where: { id: userId },
+			select: { id: true, email: true, displayName: true, lastEmailAt: true },
+		});
+		if (!user) throw new NotFoundException("Unknown user");
+
+		const favorites = await this.prisma.favorite.findMany({
+			where: { userId },
+			orderBy: { createdAt: "desc" },
+			select: { igdbGameId: true, gameName: true, coverUrl: true },
+		});
+		if (favorites.length === 0) throw new BadRequestException(noFavorites);
+
+		const items = sampleNotifications(favorites, now);
+		// Sans adresse, le message se construit quand même : l'aperçu de
+		// `testEmail` et l'essai de /admin n'en ont pas besoin.
+		const email = this.compose({ ...user, email: user.email ?? "" }, items, now);
+		return { user, email };
 	}
 }

@@ -23,5 +23,8 @@ import { NotificationMailer } from "./email/notification-mailer.service";
 		NotificationMailer,
 		EmailPreferencesService,
 	],
+	// Pour l'e-mail de test de /admin : la même instance de `BrevoClient`,
+	// sans quoi la pause posée après une erreur ne vaudrait que d'un côté.
+	exports: [NotificationMailer, BrevoClient],
 })
 export class NotificationsModule {}

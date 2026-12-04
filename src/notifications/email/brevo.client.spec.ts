@@ -43,4 +43,10 @@ describe("redirectForTest", () => {
 		expect(email.to.email).toBe("alice@example.com");
 		expect(email.tags).toEqual(["notifications"]);
 	});
+
+	it("leaves alone an email already addressed to the test mailbox", () => {
+		// L'essai de /admin : un second préfixe ne nommerait que la boîte de test.
+		const adminTest = { ...email, to: { email: TEST_RECIPIENT }, subject: "[TEST · Alice] Hi" };
+		expect(redirectForTest(adminTest)).toBe(adminTest);
+	});
 });

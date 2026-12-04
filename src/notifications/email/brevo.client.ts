@@ -61,14 +61,32 @@ export const isTestMode = (value = process.env.TEST_EMAIL): boolean => {
  * à qui il était destiné, puisque tous les comptes y arrivent mêlés.
  * Les liens de désinscription restent ceux du vrai destinataire : les
  * suivre le désinscrit, lui.
+ *
+ * Un message déjà adressé à la boîte de test (l'essai de /admin) passe tel
+ * quel : sinon il prendrait un second préfixe qui ne nomme que la boîte.
  */
-export const redirectForTest = (email: OutgoingEmail): OutgoingEmail => ({
-	...email,
-	to: { email: TEST_RECIPIENT, name: email.to.name },
-	subject: `[TEST → ${email.to.email}] ${email.subject}`,
-	// Pour les trier dans les statistiques de Brevo une fois l'essai fini.
-	tags: [...(email.tags ?? []), "test"],
-});
+export const redirectForTest = (email: OutgoingEmail): OutgoingEmail =>
+	email.to.email === TEST_RECIPIENT
+		? email
+		: {
+				...email,
+				to: { email: TEST_RECIPIENT, name: email.to.name },
+				subject: `[TEST → ${email.to.email}] ${email.subject}`,
+				// Pour les trier dans les statistiques de Brevo une fois l'essai fini.
+				tags: [...(email.tags ?? []), "test"],
+			};
+
+/** L'état de l'envoi, tel que /admin l'affiche avant un e-mail de test. */
+export interface EmailStatus {
+	configured: boolean;
+	testMode: boolean;
+	testRecipient: string;
+	sender: string;
+	sentToday: number;
+	dailyCap: number;
+	/** ISO ; nul quand rien ne retient la file. */
+	pausedUntil: string | null;
+}
 
 /**
  * Les codes d'erreur que Brevo documente pour un 400 et qui ne tiennent pas au
@@ -123,6 +141,28 @@ export class BrevoClient {
 
 	get available(): boolean {
 		return this.configured && Date.now() >= this.haltedUntil;
+	}
+
+	/**
+	 * Jusqu'à quand la file est retenue après une erreur ou le plafond. En
+	 * mémoire seulement : un redémarrage la relâche — ce qu'on fait de toute
+	 * façon après avoir corrigé une clé dans le `.env`.
+	 */
+	get pausedUntil(): Date | null {
+		return this.haltedUntil > Date.now() ? new Date(this.haltedUntil) : null;
+	}
+
+	async status(): Promise<EmailStatus> {
+		const usage = await this.prisma.emailUsage.findUnique({ where: { day: utcDay() } });
+		return {
+			configured: this.configured,
+			testMode: this.testMode,
+			testRecipient: TEST_RECIPIENT,
+			sender: this.sender.email,
+			sentToday: usage?.sent ?? 0,
+			dailyCap: this.dailyCap,
+			pausedUntil: this.pausedUntil?.toISOString() ?? null,
+		};
 	}
 
 	/**

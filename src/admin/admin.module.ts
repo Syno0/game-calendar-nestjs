@@ -3,8 +3,10 @@ import { JwtModule } from "@nestjs/jwt";
 import { PassportModule } from "@nestjs/passport";
 import { AdminAuthController } from "./admin-auth.controller";
 import { AdminAuthService } from "./admin-auth.service";
+import { NotificationsModule } from "../notifications/notifications.module";
 import { AdminDatesController } from "./admin-dates.controller";
 import { AdminDatesService } from "./admin-dates.service";
+import { AdminEmailController } from "./admin-email.controller";
 import { AdminStatsController } from "./admin-stats.controller";
 import { AdminStatsService } from "./admin-stats.service";
 import { AdminUsersController } from "./admin-users.controller";
@@ -21,6 +23,7 @@ dotenv.config();
 @Module({
 	imports: [
 		PassportModule,
+		NotificationsModule,
 		JwtModule.register({
 			secret: ADMIN_JWT_SECRET,
 			signOptions: {
@@ -43,6 +46,7 @@ dotenv.config();
 		AdminStatsController,
 		AdminDatesController,
 		AdminUsersController,
+		AdminEmailController,
 	],
 })
 export class AdminModule {}
