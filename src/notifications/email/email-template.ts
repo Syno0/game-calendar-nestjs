@@ -265,14 +265,21 @@ const TYPE_RANK: Record<string, number> = {
 };
 
 /**
- * Les notifications qui restent dans la cloche sans partir par e-mail : la
- * première note Metacritic en est, par choix (04/12/2026) — une note ne vaut
- * pas qu'on écrive à quelqu'un. `NotificationMailer.dispatch` les passe à
- * `skipped`, et les e-mails d'essai les retirent aussi, pour montrer le vrai.
+ * Les notifications qui restent dans la cloche sans partir par e-mail, par
+ * choix (04/12/2026) :
+ *  - la première note Metacritic : une note ne vaut pas qu'on écrive à
+ *    quelqu'un ;
+ *  - ce que les règles marquent `bellOnly` (notification-rules.ts) : ce qui
+ *    ne tient qu'à un 31 décembre au jour près, presque toujours une année
+ *    déguisée — « 31/12/2027 » devenu « 2027 », « Out in 3 days » le 28/12.
+ * `NotificationMailer.dispatch` les passe à `skipped`, et les e-mails d'essai
+ * les retirent aussi, pour montrer le vrai.
  */
 const BELL_ONLY = new Set(["metascore"]);
 
-export const sentByEmail = (type: string): boolean => !BELL_ONLY.has(type);
+export const sentByEmail = (notification: { type: string; data: unknown }): boolean =>
+	!BELL_ONLY.has(notification.type) &&
+	(notification.data as { bellOnly?: unknown } | null)?.bellOnly !== true;
 
 export const orderItems = <T extends { type: string }>(items: T[]): T[] =>
 	items

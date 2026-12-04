@@ -132,7 +132,7 @@ export class NotificationMailer {
 				const user = group[0].user;
 				const wanted = group.filter(
 					(row) =>
-						sentByEmail(row.type) &&
+						sentByEmail(row) &&
 						!!user.email &&
 						user.emailNotifications &&
 						gameWanted.get(`${userId}:${row.igdbGameId}`) === true
@@ -326,7 +326,7 @@ export class NotificationMailer {
 
 		// Ce que la cloche montre, moins ce qui n'y part jamais par e-mail : l'essai
 		// doit ressembler à ce que les inscrits reçoivent.
-		const items = sampleNotifications(favorites, now).filter((item) => sentByEmail(item.type));
+		const items = sampleNotifications(favorites, now).filter((item) => sentByEmail(item));
 		// Sans adresse, le message se construit quand même : l'aperçu de
 		// `testEmail` et l'essai de /admin n'en ont pas besoin.
 		const email = this.compose({ ...user, email: user.email ?? "" }, items, now);

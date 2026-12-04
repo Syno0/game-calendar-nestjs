@@ -4,6 +4,7 @@ import {
 	notificationsFor,
 	sameSnapshot,
 	snapshotOf,
+	yearEndShuffle,
 } from "./notification-rules";
 
 const NOW = new Date("2026-12-04T10:00:00Z");
@@ -85,6 +86,29 @@ describe("classifyDateChange", () => {
 	});
 });
 
+describe("yearEndShuffle", () => {
+	const dec31 = day("2027-12-31", "31/12/2027");
+
+	it("sees a 31 December and its own year, quarter or month as the same date", () => {
+		expect(yearEndShuffle(dec31, year("2027-12-31", "2027"))).toBe(true);
+		expect(yearEndShuffle(year("2027-12-31", "2027"), dec31)).toBe(true);
+		expect(yearEndShuffle(dec31, quarter("2027-12-31", "Q4 2027"))).toBe(true);
+		expect(yearEndShuffle(month("2027-12-31", "December 2027"), dec31)).toBe(true);
+	});
+
+	it("leaves real moves alone", () => {
+		// L'année change : c'est un report, même parti d'un 31 décembre.
+		expect(yearEndShuffle(dec31, year("2028-12-31", "2028"))).toBe(false);
+		expect(yearEndShuffle(day("2027-03-15", "15/03/2027"), dec31)).toBe(false);
+		// Une autre fin de période n'est pas une année déguisée.
+		expect(yearEndShuffle(day("2027-06-30", "30/06/2027"), quarter("2027-06-30", "Q2 2027"))).toBe(false);
+		// Deux périodes : ni l'une ni l'autre n'est un 31 décembre au jour près.
+		expect(yearEndShuffle(quarter("2027-12-31", "Q4 2027"), year("2027-12-31", "2027"))).toBe(false);
+		// Un TBD qui devient le 31 décembre gagne une année : ça s'annonce.
+		expect(yearEndShuffle(tbd, dec31)).toBe(false);
+	});
+});
+
 describe("notificationsFor", () => {
 	const watched = (before: GameSnapshot, createdAt = LONG_AGO) => ({
 		igdbGameId: 42,
@@ -110,6 +134,13 @@ describe("notificationsFor", () => {
 			to: "Q2 2027",
 			toPrecision: "quarter",
 		});
+	});
+
+	it("keeps a 31 December turning into its year out of emails, and only that", () => {
+		const [n] = notificationsFor(watched(day("2027-12-31", "31/12/2027")), year("2027-12-31", "2027"), NOW);
+		expect(n.data).toMatchObject({ kind: "changed", from: "31/12/2027", to: "2027", bellOnly: true });
+		const [m] = notificationsFor(watched(day("2027-05-14", "14/05/2027")), year("2027-12-31", "2027"), NOW);
+		expect(m.data).not.toHaveProperty("bellOnly");
 	});
 
 	it("keys a date change by its hour, so a back-and-forth is not swallowed", () => {
@@ -156,6 +187,18 @@ describe("notificationsFor", () => {
 	it("still announces a release a pass or two late, not a week late", () => {
 		expect(notificationsFor(watched(day("2026-12-02", "02/12/2026")), day("2026-12-02", "02/12/2026"), NOW)[0]?.type).toBe("released");
 		expect(notificationsFor(watched(day("2026-11-25", "25/11/2026")), day("2026-11-25", "25/11/2026"), NOW)).toEqual([]);
+	});
+
+	it("keeps a 31 December release out of emails, coming soon or out today", () => {
+		const s = day("2026-12-31", "31/12/2026");
+		const [soon] = notificationsFor(watched(s), s, new Date("2026-12-28T10:00:00Z"));
+		expect(soon).toMatchObject({ type: "release_soon", data: { daysLeft: 3, bellOnly: true } });
+		const [out] = notificationsFor(watched(s), s, new Date("2026-12-31T10:00:00Z"));
+		expect(out).toMatchObject({ type: "released", data: { bellOnly: true } });
+		// Le 30 décembre est une vraie date.
+		const real = day("2026-12-30", "30/12/2026");
+		const [other] = notificationsFor(watched(real), real, new Date("2026-12-28T10:00:00Z"));
+		expect(other.data).not.toHaveProperty("bellOnly");
 	});
 
 	it("never announces an imprecise date as imminent", () => {

@@ -119,12 +119,20 @@ describe("orderItems and subjectOf", () => {
 
 describe("sentByEmail", () => {
 	it("keeps the first Metascore in the bell only", () => {
-		expect(sentByEmail("metascore")).toBe(false);
+		expect(sentByEmail({ type: "metascore", data: { score: 84 } })).toBe(false);
 	});
 
 	it("emails every change of date, release and cancellation", () => {
 		for (const type of ["date_changed", "release_soon", "released", "cancelled"])
-			expect(sentByEmail(type)).toBe(true);
+			expect(sentByEmail({ type, data: {} })).toBe(true);
+	});
+
+	it("keeps what the rules flag bellOnly in the bell only", () => {
+		const data = { kind: "changed", from: "31/12/2027", to: "2027" };
+		expect(sentByEmail({ type: "date_changed", data: { ...data, bellOnly: true } })).toBe(false);
+		expect(sentByEmail({ type: "date_changed", data })).toBe(true);
+		// Les lignes d'avant le champ, ou sans données : envoyées comme avant.
+		expect(sentByEmail({ type: "date_changed", data: null })).toBe(true);
 	});
 });
 

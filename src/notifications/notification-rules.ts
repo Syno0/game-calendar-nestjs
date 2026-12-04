@@ -91,6 +91,26 @@ const within = (date: Date, of: GameSnapshot): boolean =>
 	date >= periodStart(of.releaseAt, of.precision) && date <= of.releaseAt;
 
 /**
+ * Un 31 décembre au jour près est presque toujours une année déguisée : une
+ * source qui n'a que l'année la pose sur son dernier jour, comme IGDB le fait
+ * de ses périodes. Ce qui ne tient qu'à lui reste dans la cloche, sans
+ * e-mail (`bellOnly`, lu par `sentByEmail`) : on n'écrit pas aux gens pour
+ * une date probablement fausse.
+ */
+const yearEnd = (date: Date): boolean => date.getUTCMonth() === 11 && date.getUTCDate() === 31;
+
+/**
+ * « 31/12/2027 » devenu « 2027 », ou l'inverse (ou « Q4 2027 », « December
+ * 2027 ») : la même année déguisée de deux façons, rien n'a bougé.
+ */
+export const yearEndShuffle = (before: GameSnapshot, after: GameSnapshot): boolean =>
+	hasDate(before) &&
+	hasDate(after) &&
+	before.releaseAt.getTime() === after.releaseAt.getTime() &&
+	yearEnd(before.releaseAt) &&
+	(before.precision === "day") !== (after.precision === "day");
+
+/**
  * Ce qui a changé entre deux dates, ou `null` si rien ne mérite d'être dit.
  *
  * Silencieux à dessein :
@@ -194,6 +214,7 @@ export const notificationsFor = (
 				to: after.label,
 				toPrecision: after.precision,
 				releaseAt: after.releaseAt?.toISOString() ?? null,
+				...(yearEndShuffle(before, after) ? { bellOnly: true } : {}),
 			},
 			// L'heure de la passe dans la clé : un aller-retour (A → B → A → B)
 			// est deux changements distincts, pas un doublon.
@@ -206,6 +227,9 @@ export const notificationsFor = (
 	if (after.releaseAt && after.precision === "day") {
 		const daysLeft = utcDay(after.releaseAt) - utcDay(now);
 		const day = isoDay(after.releaseAt);
+		// « Out in 3 days » le 28 décembre pour une année déguisée : la cloche
+		// le dit, l'e-mail s'en abstient.
+		const doubtful = yearEnd(after.releaseAt) ? { bellOnly: true } : {};
 
 		// Sorti aujourd'hui, ou depuis peu si une passe a sauté : seulement pour
 		// un jeu suivi AVANT sa sortie — suivre un jeu déjà sorti n'appelle pas
@@ -217,6 +241,7 @@ export const notificationsFor = (
 					date: after.label,
 					releaseAt: after.releaseAt.toISOString(),
 					...(kind === "moved_up" ? { from: before.label } : {}),
+					...doubtful,
 				},
 				dedupeKey: `released:${id}:${day}`,
 			});
@@ -233,6 +258,7 @@ export const notificationsFor = (
 					date: after.label,
 					releaseAt: after.releaseAt.toISOString(),
 					daysLeft,
+					...doubtful,
 				},
 				dedupeKey: `soon:${id}:${day}`,
 			});
