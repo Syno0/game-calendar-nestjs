@@ -14,6 +14,7 @@ import {
 	ApiTags,
 } from "@nestjs/swagger";
 import {
+	ADMIN_USER_SORTS,
 	AdminGameRow,
 	AdminOverview,
 	AdminStatsService,
@@ -58,15 +59,21 @@ export class AdminStatsController {
 	@Get("users")
 	@ApiQuery({ name: "limit", required: false, example: 50 })
 	@ApiQuery({ name: "offset", required: false, example: 0 })
+	@ApiQuery({ name: "sort", required: false, enum: ADMIN_USER_SORTS })
+	@ApiQuery({ name: "dir", required: false, enum: ["asc", "desc"] })
 	@ApiOperation({ summary: "Registered users and their activity" })
 	@ApiResponse({ status: 200, description: "User rows" })
 	users(
 		@Query("limit") limit?: string,
-		@Query("offset") offset?: string
+		@Query("offset") offset?: string,
+		@Query("sort") sort?: string,
+		@Query("dir") dir?: string
 	): Promise<AdminUserRow[]> {
 		return this.stats.users(
 			bounded(limit, 50, 1, 200, "limit"),
-			bounded(offset, 0, 0, 1_000_000, "offset")
+			bounded(offset, 0, 0, 1_000_000, "offset"),
+			oneOf(sort, ADMIN_USER_SORTS, "favorites", "sort"),
+			oneOf(dir, ["asc", "desc"] as const, "desc", "dir")
 		);
 	}
 
@@ -77,6 +84,18 @@ export class AdminStatsController {
 	timeline(@Query("days") days?: string): Promise<AdminTimelinePoint[]> {
 		return this.stats.timeline(bounded(days, 90, 1, 365, "days"));
 	}
+}
+
+/** Une valeur d'une liste fermée, ou une 400 explicite. */
+export function oneOf<T extends string>(
+	raw: string | undefined,
+	allowed: readonly T[],
+	fallback: T,
+	name: string
+): T {
+	if (raw === undefined || raw === "") return fallback;
+	if ((allowed as readonly string[]).includes(raw)) return raw as T;
+	throw new BadRequestException(`${name} must be one of ${allowed.join(", ")}`);
 }
 
 /**

@@ -49,7 +49,10 @@ export class FavoritesService {
 		return this.prisma.favorite.upsert({
 			where: { userId_igdbGameId: { userId, igdbGameId: dto.igdbGameId } },
 			create: { userId, igdbGameId: dto.igdbGameId, ...snapshot },
-			update: snapshot,
+			// La plateforme a pu changer, et avec elle la ligne de date retenue :
+			// la passe des notifications la prendrait pour un report. On efface
+			// la référence, qu'elle reposera sans rien signaler.
+			update: { ...snapshot, watchedAt: null },
 			select: {
 				igdbGameId: true,
 				gameName: true,

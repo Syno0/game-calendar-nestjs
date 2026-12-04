@@ -21,7 +21,12 @@ export class LoggerMiddleware implements NestMiddleware {
 				path === "/admin/login" ||
 				path.startsWith("/auth/oauth");
 			const body = !isSensitive && req.body ? JSON.stringify(req.body) : "";
-			const url = isSensitive ? path : req.originalUrl;
+			// Le jeton de désinscription vaut un droit sur les e-mails de
+			// quelqu'un : il reste hors des journaux, comme un mot de passe.
+			const url = (isSensitive ? path : req.originalUrl).replace(
+				/^\/email\/unsubscribe\/[^/?]+/,
+				"/email/unsubscribe/<token>"
+			);
 			this.logger.log(
 				`${req.method} ${url} - ${res.statusCode} - ${body} - ${durationMs.toFixed(1)}ms`
 			);

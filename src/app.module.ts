@@ -12,6 +12,7 @@ import { PrismaModule } from "./prisma/prisma.module";
 import { RawgModule } from "./rawg/rawg.module";
 import { UserAuthModule } from "./user-auth/user-auth.module";
 import { FavoritesModule } from "./favorites/favorites.module";
+import { NotificationsModule } from "./notifications/notifications.module";
 import { LoggerMiddleware } from "./common/middlewares/logger.middleware";
 
 @Module({
@@ -38,6 +39,7 @@ import { LoggerMiddleware } from "./common/middlewares/logger.middleware";
 		AdminModule,
 		UserAuthModule,
 		FavoritesModule,
+		NotificationsModule,
 		IgdbModule,
 	],
 	controllers: [AppController],

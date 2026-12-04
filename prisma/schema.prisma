@@ -13,28 +13,35 @@ enum Provider {
 }
 
 model User {
-  id             String             @id @default(cuid())
+  id                 String             @id @default(cuid())
   // Null when the provider gave us no verified email — such an account can
   // never be auto-linked to another provider (see UserAuthService.upsertUser).
-  email          String?            @unique
-  displayName    String
-  avatarUrl      String?
-  createdAt      DateTime           @default(now())
-  updatedAt      DateTime           @updatedAt
+  email              String?            @unique
+  displayName        String
+  avatarUrl          String?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
   // La dernière activité connue : connexion OAuth *ou* renouvellement de
   // session. `updatedAt` ne suffit pas à dater l'inactivité — la session
   // glissante se prolonge sans jamais repasser par OAuth, donc un visiteur
   // quotidien garderait la date de sa toute première connexion et serait
   // purgé comme inactif (voir AccountRetentionService).
-  lastSeenAt     DateTime           @default(now())
+  lastSeenAt         DateTime           @default(now())
   // Jeton de partage public. Null = aucun lien actif : le partage est un
   // geste explicite, jamais l'état par défaut. Le régénérer écrase la valeur,
   // ce qui invalide l'ancien lien — c'est le mécanisme de révocation.
-  shareToken     String?            @unique
-  shareCreatedAt DateTime?
-  accounts       Account[]
-  favorites      Favorite[]
-  shareImages    ShareImageRender[]
+  shareToken         String?            @unique
+  shareCreatedAt     DateTime?
+  // Les alertes par e-mail : actives par défaut pour tout compte qui a un
+  // e-mail vérifié, coupées d'un clic depuis chaque message ou la page des
+  // favoris. `lastEmailAt` espace les envois (voir NotificationMailer) et
+  // repère le tout premier, qui se présente.
+  emailNotifications Boolean            @default(true)
+  lastEmailAt        DateTime?
+  accounts           Account[]
+  favorites          Favorite[]
+  shareImages        ShareImageRender[]
+  notifications      Notification[]
 
   @@index([lastSeenAt])
 }
@@ -63,8 +70,55 @@ model Favorite {
   platformSlug String?
   createdAt    DateTime @default(now())
 
+  // Ce que la passe des notifications a vu du jeu la dernière fois, tel que
+  // CET utilisateur le voit (sa plateforme). Nul tant qu'aucune passe n'est
+  // venue : la première pose la référence sans rien signaler — un jeu suivi
+  // aujourd'hui ne doit pas raconter ce qui a changé avant. Sur le favori et
+  // non sur le jeu, pour la même raison : deux personnes ne le suivent pas
+  // depuis le même jour, ni forcément sur la même plateforme.
+  watchedAt         DateTime?
+  watchedReleaseAt  DateTime?
+  watchedDateLabel  String?
+  watchedPrecision  String?
+  watchedStatus     String?
+  watchedMetacritic Int?
+
+  // Le réglage jeu par jeu des alertes par e-mail. La cloche, elle, reçoit
+  // tout : couper les e-mails d'un jeu n'est pas cesser de le suivre.
+  emailNotifications Boolean @default(true)
+
   @@unique([userId, igdbGameId])
   @@index([userId])
+}
+
+// Ce que la cloche affiche. Le nom et la jaquette sont recopiés : la liste doit
+// s'afficher sans appeler IGDB, et rester lisible une fois le jeu retiré des
+// favoris. `data` porte ce que le message cite (anciennes et nouvelles dates,
+// note…) ; c'est le front qui écrit la phrase.
+model Notification {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  igdbGameId  Int
+  gameName    String
+  coverUrl    String?
+  // date_changed, release_soon, released, cancelled, metascore
+  type        String
+  data        Json
+  // Rend la création idempotente : une passe relancée, ou deux passes qui se
+  // chevauchent, ne doublent pas une notification.
+  dedupeKey   String
+  createdAt   DateTime  @default(now())
+  readAt      DateTime?
+  // pending : à envoyer par e-mail ; sent ; skipped : rien à envoyer (alertes
+  // coupées, pas d'e-mail, trop vieille) ; failed : refusée par Brevo. La
+  // migration a posé `skipped` sur les notifications antérieures aux e-mails :
+  // elles ne partent jamais.
+  emailStatus String    @default("pending")
+
+  @@unique([userId, dedupeKey])
+  @@index([userId, createdAt])
+  @@index([emailStatus])
 }
 
 /// Une image de partage demandée.
@@ -176,6 +230,13 @@ model RawgSyncState {
 }
 
 /// Les appels RAWG du jour : le quota gratuit est de 20 000 par mois.
+// Les e-mails envoyés par jour UTC, comptés avant de partir : le plafond
+// interne (`BREVO_DAILY_CAP`) reste sous celui de l'offre Brevo.
+model EmailUsage {
+  day  DateTime @id @db.Date
+  sent Int      @default(0)
+}
+
 model RawgApiUsage {
   day   DateTime @id @db.Date
   calls Int      @default(0)

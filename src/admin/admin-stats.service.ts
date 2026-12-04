@@ -1,5 +1,38 @@
 import { Injectable } from "@nestjs/common";
+import { Prisma } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
+
+/** Les colonnes du tableau des inscrits que l'on peut trier. */
+export const ADMIN_USER_SORTS = [
+	"name",
+	"provider",
+	"favorites",
+	"shareImages",
+	"emails",
+	"createdAt",
+	"lastSeenAt",
+] as const;
+export type AdminUserSort = (typeof ADMIN_USER_SORTS)[number];
+export type SortDirection = "asc" | "desc";
+
+/*
+ * Des expressions et pas les alias du SELECT : Postgres n'accepte un alias
+ * dans ORDER BY que seul, pas dans une expression — `NULLS LAST` compris, la
+ * forme `favorites DESC NULLS LAST` passe mais pas `LOWER(name)`. Le tri vient
+ * de cette table seulement, jamais de la requête : rien de ce qu'envoie le
+ * navigateur n'entre dans le SQL.
+ */
+const USER_SORT_SQL: Record<AdminUserSort, Prisma.Sql> = {
+	name: Prisma.sql`LOWER(u."displayName")`,
+	provider: Prisma.sql`MIN(a.provider::text)`,
+	favorites: Prisma.sql`COUNT(DISTINCT f.id)`,
+	shareImages: Prisma.sql`COUNT(DISTINCT s.id)`,
+	// Ceux qui reçoivent vraiment les e-mails d'un côté ; sans adresse, ou
+	// alertes coupées, de l'autre.
+	emails: Prisma.sql`(u.email IS NOT NULL AND u."emailNotifications")`,
+	createdAt: Prisma.sql`u."createdAt"`,
+	lastSeenAt: Prisma.sql`u."lastSeenAt"`,
+};
 
 /**
  * Les agrégats du back-office.
@@ -89,6 +122,11 @@ export interface AdminUserRow {
 	hasShareLink: boolean;
 	/** Images de partage demandées pour la liste de cet utilisateur. */
 	shareImages: number;
+	/** Une adresse vérifiée est connue — l'adresse elle-même n'est pas renvoyée. */
+	hasEmail: boolean;
+	/** L'interrupteur général des alertes par e-mail du compte. */
+	emailNotifications: boolean;
+	lastEmailAt: Date | null;
 }
 
 export interface AdminTimelinePoint {
@@ -266,13 +304,21 @@ export class AdminStatsService {
 	}
 
 	/**
-	 * `updatedAt` sert de « dernière activité » : il est touché à chaque
-	 * connexion OAuth, `upsertUser` rafraîchissant le pseudo et l'avatar à
-	 * chaque échange. L'approximation a ses limites — il bouge aussi quand un
-	 * lien de partage change — mais c'est le seul signal d'activité que le
-	 * schéma porte, faute de table d'événements.
+	 * « Vu le » est `lastSeenAt`, rafraîchi aussi par la session glissante, et
+	 * non `updatedAt`, qui ne bouge qu'aux connexions OAuth : quelqu'un qui
+	 * revient chaque jour sans jamais se reconnecter y paraissait absent
+	 * depuis des semaines.
+	 *
+	 * L'adresse e-mail elle-même ne sort pas d'ici : le tableau dit seulement
+	 * s'il y en a une, et si les alertes y partent.
 	 */
-	async users(limit: number, offset: number): Promise<AdminUserRow[]> {
+	async users(
+		limit: number,
+		offset: number,
+		sort: AdminUserSort = "favorites",
+		direction: SortDirection = "desc"
+	): Promise<AdminUserRow[]> {
+		const order = Prisma.raw(direction === "asc" ? "ASC" : "DESC");
 		const rows = await this.prisma.$queryRaw<
 			{
 				id: string;
@@ -284,14 +330,20 @@ export class AdminStatsService {
 				providers: string[] | null;
 				hasShareLink: boolean;
 				shareImages: number;
+				hasEmail: boolean;
+				emailNotifications: boolean;
+				lastEmailAt: Date | null;
 			}[]
 		>`
 			SELECT u.id,
 			       u."displayName",
 			       u."avatarUrl",
 			       u."createdAt",
-			       u."updatedAt" AS "lastSeenAt",
+			       u."lastSeenAt",
 			       (u."shareToken" IS NOT NULL) AS "hasShareLink",
+			       (u.email IS NOT NULL) AS "hasEmail",
+			       u."emailNotifications",
+			       u."lastEmailAt",
 			       COUNT(DISTINCT f.id)::int AS favorites,
 			       COUNT(DISTINCT s.id)::int AS "shareImages",
 			       ARRAY_REMOVE(ARRAY_AGG(DISTINCT a.provider::text), NULL) AS providers
@@ -302,7 +354,9 @@ export class AdminStatsService {
 			-- premiers : chaque jointure multiplie les lignes des autres.
 			LEFT JOIN "ShareImageRender" s ON s."userId" = u.id
 			GROUP BY u.id
-			ORDER BY favorites DESC, u."createdAt" DESC
+			-- u.id en dernier : sans ordre total, deux pages pourraient se
+			-- partager une ligne ou en perdre une à égalité.
+			ORDER BY ${USER_SORT_SQL[sort]} ${order} NULLS LAST, u."createdAt" DESC, u.id
 			LIMIT ${limit} OFFSET ${offset}
 		`;
 		return rows.map((row) => ({

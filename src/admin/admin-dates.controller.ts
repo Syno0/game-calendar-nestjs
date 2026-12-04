@@ -31,8 +31,9 @@ import { SetDateOverrideDto, SetRawgLinkDto } from "./dto/admin-dates.dto";
 /**
  * Les dates de sortie, quand IGDB et RAWG ne sont pas d'accord.
  *
- * Seul endroit de /admin qui écrive : un forçage posé ici déplace le jeu dans
- * le calendrier de tous les visiteurs, et dans les images de partage.
+ * Ce que /admin écrit de plus lourd (l'autre écriture, les alertes d'un
+ * compte, est dans `AdminUsersController`) : un forçage posé ici déplace le
+ * jeu dans le calendrier de tous les visiteurs, et dans les images de partage.
  */
 @ApiTags("Admin")
 @Controller("admin")

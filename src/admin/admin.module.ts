@@ -7,6 +7,8 @@ import { AdminDatesController } from "./admin-dates.controller";
 import { AdminDatesService } from "./admin-dates.service";
 import { AdminStatsController } from "./admin-stats.controller";
 import { AdminStatsService } from "./admin-stats.service";
+import { AdminUsersController } from "./admin-users.controller";
+import { AdminUsersService } from "./admin-users.service";
 import { ADMIN_JWT_SECRET } from "./admin.config";
 import { AdminJwtStrategy } from "./strategies/admin-jwt.strategy";
 
@@ -33,12 +35,14 @@ dotenv.config();
 		AdminAuthService,
 		AdminStatsService,
 		AdminDatesService,
+		AdminUsersService,
 		AdminJwtStrategy,
 	],
 	controllers: [
 		AdminAuthController,
 		AdminStatsController,
 		AdminDatesController,
+		AdminUsersController,
 	],
 })
 export class AdminModule {}
