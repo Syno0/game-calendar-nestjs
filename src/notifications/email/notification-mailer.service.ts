@@ -10,7 +10,7 @@ import { createHash } from "crypto";
 import { PrismaService } from "../../prisma/prisma.service";
 import { sampleNotifications } from "../notification-samples";
 import { BrevoClient, OutgoingEmail, SendResult, TEST_RECIPIENT } from "./brevo.client";
-import { EmailItem, renderAlertEmail, sentByEmail } from "./email-template";
+import { EmailItem, renderAlertEmail, sentByEmail, supersededByRelease } from "./email-template";
 import { unsubscribeToken } from "./email-tokens";
 
 /**
@@ -55,7 +55,9 @@ export interface DispatchResult {
  * Passe juste après celle des notifications : chaque ligne `pending` part dans
  * un seul message par compte, ou passe à `skipped` si la personne n'en veut
  * pas (alertes coupées, jeu exclu ou retiré des favoris, aucun e-mail
- * vérifié) ou si son type reste dans la cloche (`sentByEmail`). Le réglage est relu au moment d'envoyer, pas à la création de la
+ * vérifié), si son type reste dans la cloche (`sentByEmail`), ou si un « Out
+ * today » du même jeu la rend inutile dans le message (`supersededByRelease`).
+ * Le réglage est relu au moment d'envoyer, pas à la création de la
  * notification : couper les e-mails à 10 h arrête aussi ce qui attendait.
  */
 @Injectable()
@@ -130,13 +132,15 @@ export class NotificationMailer {
 
 			for (const [userId, group] of byUser) {
 				const user = group[0].user;
-				const wanted = group.filter(
+				const eligible = group.filter(
 					(row) =>
 						sentByEmail(row) &&
 						!!user.email &&
 						user.emailNotifications &&
 						gameWanted.get(`${userId}:${row.igdbGameId}`) === true
 				);
+				const superseded = supersededByRelease(eligible);
+				const wanted = eligible.filter((row) => !superseded.includes(row));
 				const unwanted = group.filter((row) => !wanted.includes(row));
 
 				if (unwanted.length > 0) {

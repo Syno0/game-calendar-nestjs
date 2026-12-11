@@ -8,6 +8,7 @@ import {
 	renderAlertEmail,
 	sentByEmail,
 	subjectOf,
+	supersededByRelease,
 } from "./email-template";
 
 const now = new Date("2026-12-04T09:00:00Z");
@@ -114,6 +115,17 @@ describe("orderItems and subjectOf", () => {
 		expect(subjectOf([a, b], now)).toBe("Updates on A and B");
 		expect(subjectOf([a, b, c], now)).toBe("Updates on A, B and C");
 		expect(subjectOf([a, b, c, d], now)).toBe("Updates on A, B and 2 more games");
+	});
+});
+
+describe("supersededByRelease", () => {
+	it("lets « out today » speak alone for its game, and only for its game", () => {
+		const out = item({ type: "released", data: {} });
+		const soon = item({ type: "release_soon", data: {} });
+		const confirmed = item({ type: "date_changed", data: { kind: "confirmed" } });
+		const other = item({ igdbGameId: 2, gameName: "Judas", type: "release_soon", data: {} });
+		expect(supersededByRelease([soon, out, confirmed, other])).toEqual([soon, confirmed]);
+		expect(supersededByRelease([soon, other])).toEqual([]);
 	});
 });
 

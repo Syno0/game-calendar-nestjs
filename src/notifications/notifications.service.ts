@@ -9,8 +9,11 @@ import { Prisma } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { AppService, DatePrecision } from "../app.service";
 import {
+	ANNOUNCEMENT_MEMORY_DAYS,
 	GameSnapshot,
 	notificationsFor,
+	PastAnnouncement,
+	repeatsAnnouncement,
 	sameSnapshot,
 	snapshotOf,
 } from "./notification-rules";
@@ -163,12 +166,13 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
 			});
 
 			const games = await this.loadGames(favorites);
+			const announced = await this.loadAnnouncements(now);
 			let created = 0;
 
 			// Une transaction par utilisateur : un compte supprimé entre-temps ne
 			// fait échouer que la sienne.
 			for (const [userId, rows] of this.groupBy(favorites, (f) => f.userId)) {
-				created += await this.applyUser(userId, rows, games, now);
+				created += await this.applyUser(userId, rows, games, announced, now);
 			}
 
 			await this.purge(now);
@@ -210,11 +214,40 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
 		return games;
 	}
 
+	/**
+	 * Les sorties déjà annoncées, par `<compte>:<jeu>`, retirées de la cloche
+	 * comprises (voir `repeatsAnnouncement`).
+	 */
+	private async loadAnnouncements(now: Date): Promise<Map<string, PastAnnouncement[]>> {
+		const rows = await this.prisma.notification.findMany({
+			where: {
+				type: { in: ["release_soon", "released"] },
+				createdAt: { gte: new Date(now.getTime() - ANNOUNCEMENT_MEMORY_DAYS * DAY_MS) },
+			},
+			select: { userId: true, igdbGameId: true, type: true, data: true },
+		});
+
+		const announced = new Map<string, PastAnnouncement[]>();
+		for (const row of rows) {
+			const releaseAt = (row.data as { releaseAt?: unknown } | null)?.releaseAt;
+			const key = `${row.userId}:${row.igdbGameId}`;
+			const entry = {
+				type: row.type,
+				releaseAt: typeof releaseAt === "string" ? new Date(releaseAt) : null,
+			};
+			const list = announced.get(key);
+			if (list) list.push(entry);
+			else announced.set(key, [entry]);
+		}
+		return announced;
+	}
+
 	private async applyUser(
 		userId: string,
 		rows: WatchRow[],
 		// eslint-disable-next-line @typescript-eslint/no-explicit-any
 		games: Map<string, any>,
+		announced: Map<string, PastAnnouncement[]>,
 		now: Date
 	): Promise<number> {
 		const notifications: Prisma.NotificationCreateManyInput[] = [];
@@ -229,11 +262,13 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
 			const after = snapshotOf(game);
 			if (row.watchedAt) {
 				const before = beforeOf(row);
+				const past = announced.get(`${userId}:${row.igdbGameId}`) ?? [];
 				for (const draft of notificationsFor(
 					{ igdbGameId: row.igdbGameId, createdAt: row.createdAt, before },
 					after,
 					now
 				)) {
+					if (repeatsAnnouncement(draft, past)) continue;
 					notifications.push({
 						userId,
 						igdbGameId: row.igdbGameId,
@@ -312,7 +347,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
 	async list(userId: string) {
 		const [items, unread] = await Promise.all([
 			this.prisma.notification.findMany({
-				where: { userId },
+				where: { userId, dismissedAt: null },
 				orderBy: [{ createdAt: "desc" }, { id: "desc" }],
 				take: LIST_LIMIT,
 				select: NOTIFICATION_SELECT,
@@ -336,13 +371,32 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
 	}
 
 	async remove(userId: string, id: string) {
-		// `deleteMany` filtré par compte : l'identifiant d'un autre ne supprime
-		// rien, et un double clic ne lève pas d'erreur.
-		await this.prisma.notification.deleteMany({ where: { id, userId } });
+		// Filtré par compte : l'identifiant d'un autre ne touche à rien, et un
+		// double clic ne lève pas d'erreur.
+		await this.dismiss({ id, userId });
 	}
 
 	async clear(userId: string) {
-		await this.prisma.notification.deleteMany({ where: { userId } });
+		await this.dismiss({ userId });
+	}
+
+	/**
+	 * Retirer de la cloche, c'est masquer et non effacer : la ligne garde la
+	 * `dedupeKey` sans laquelle la passe suivante recréerait un « Out today »
+	 * (voir `dismissedAt` dans schema.prisma). La purge l'emporte ensuite avec
+	 * les autres.
+	 */
+	private async dismiss(where: Prisma.NotificationWhereInput) {
+		const visible = { ...where, dismissedAt: null };
+		await this.prisma.$transaction([
+			// Retirée avant l'envoi, elle ne part pas par e-mail : c'était déjà le
+			// cas quand on l'effaçait.
+			this.prisma.notification.updateMany({
+				where: { ...visible, emailStatus: "pending" },
+				data: { emailStatus: "skipped" },
+			}),
+			this.prisma.notification.updateMany({ where: visible, data: { dismissedAt: new Date() } }),
+		]);
 	}
 
 	// ─── Poste de développement ─────────────────────────────────────────────────
@@ -373,6 +427,6 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
 	}
 
 	private countUnread(userId: string) {
-		return this.prisma.notification.count({ where: { userId, readAt: null } });
+		return this.prisma.notification.count({ where: { userId, readAt: null, dismissedAt: null } });
 	}
 }

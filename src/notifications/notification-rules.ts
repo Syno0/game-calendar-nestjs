@@ -202,9 +202,12 @@ export const notificationsFor = (
 		utcDay(after.releaseAt) - utcDay(now) >= -2 &&
 		favorite.createdAt < after.releaseAt;
 
-	// Avancé au jour même (une sortie surprise) : « Out today » dit déjà tout, et
-	// porte l'ancienne date — deux cartes pour un seul événement, c'est une de trop.
-	if (kind && !(kind === "moved_up" && releasedNow)) {
+	// Une date qui tombe sur la sortie elle-même — avancée (une sortie surprise),
+	// confirmée (« December 2026 » → le 11) ou annoncée le jour J : « Out today »
+	// dit déjà tout, et porte l'ancienne date quand elle a été avancée. Deux
+	// cartes pour un seul événement, c'est une de trop. Un report ne peut pas en
+	// faire partie : une date qui recule ne tombe pas sur aujourd'hui.
+	if (kind && !releasedNow) {
 		drafts.push({
 			type: "date_changed",
 			data: {
@@ -282,6 +285,50 @@ export const notificationsFor = (
 	}
 
 	return drafts;
+};
+
+/**
+ * Combien de jours la passe se souvient des sorties annoncées : une sortie
+ * imminente naît au plus 7 jours avant, « Out today » au plus 2 jours après, et
+ * l'écart toléré est d'un jour.
+ */
+export const ANNOUNCEMENT_MEMORY_DAYS = RELEASE_SOON_DAYS + 3;
+
+/** Une annonce de sortie déjà faite à ce compte, sur ce jeu. */
+export interface PastAnnouncement {
+	type: string;
+	releaseAt: Date | null;
+}
+
+/**
+ * Une annonce de sortie qui ne dirait rien de neuf.
+ *
+ * La clé de dédoublonnage porte le jour de sortie : elle arrête la même annonce
+ * repassée, pas celle d'une date qui a glissé d'un jour entre deux passes.
+ * IGDB et RAWG se disputent souvent la veille et le jour (RAWG date à l'heure
+ * américaine, voir `sameDay`) : « Out today » le 11, puis encore le 12 ; « Out
+ * in 3 days » pour le 14, puis pour le 15. C'est la même sortie, et un jour
+ * d'écart — la tolérance de `classifyDateChange` — suffit à la taire.
+ *
+ * Après « Out today », une sortie imminente à un jour près n'a pas plus de
+ * sens ; l'inverse reste : « Out in 3 days » puis « Out today » sont deux
+ * nouvelles. Ce que la personne a retiré de la cloche compte aussi : elle l'a
+ * déjà lu.
+ */
+export const repeatsAnnouncement = (
+	draft: NotificationDraft,
+	past: PastAnnouncement[]
+): boolean => {
+	if (draft.type !== "released" && draft.type !== "release_soon") return false;
+	if (typeof draft.data.releaseAt !== "string") return false;
+	const release = utcDay(new Date(draft.data.releaseAt));
+
+	return past.some(
+		(announced) =>
+			(announced.type === "released" || announced.type === draft.type) &&
+			!!announced.releaseAt &&
+			Math.abs(utcDay(announced.releaseAt) - release) <= 1
+	);
 };
 
 /** Le payload d'un jeu enrichi, réduit à ce que la passe compare. */

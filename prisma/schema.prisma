@@ -110,10 +110,16 @@ model Notification {
   dedupeKey   String
   createdAt   DateTime  @default(now())
   readAt      DateTime?
+  // Retirée de la cloche. La ligne reste, masquée, jusqu'à la purge : « Out
+  // today » et « Out in 3 days » décrivent un état, que chaque passe horaire
+  // retrouve tant qu'il dure — seule la ligne, par sa `dedupeKey`, l'empêche
+  // de les réécrire. Effacée, la notification revenait dans l'heure.
+  dismissedAt DateTime?
   // pending : à envoyer par e-mail ; sent ; skipped : rien à envoyer (alertes
-  // coupées, pas d'e-mail, trop vieille) ; failed : refusée par Brevo. La
-  // migration a posé `skipped` sur les notifications antérieures aux e-mails :
-  // elles ne partent jamais.
+  // coupées, pas d'e-mail, trop vieille, retirée de la cloche avant l'envoi,
+  // redite d'un « Out today » du même message) ; failed : refusée par Brevo.
+  // La migration a posé `skipped` sur les notifications antérieures aux
+  // e-mails : elles ne partent jamais.
   emailStatus String    @default("pending")
 
   @@unique([userId, dedupeKey])

@@ -281,6 +281,25 @@ export const sentByEmail = (notification: { type: string; data: unknown }): bool
 	!BELL_ONLY.has(notification.type) &&
 	(notification.data as { bellOnly?: unknown } | null)?.bellOnly !== true;
 
+/**
+ * Ce qu'un « Out today » rend inutile dans le même message : les autres
+ * nouvelles de date du même jeu restées en attente — un « Out tomorrow » d'hier
+ * retenu par l'écart de 6 h, qui partirait aujourd'hui en « Out today », ou la
+ * date confirmée la veille. La sortie dit tout ; la cloche, elle, les garde.
+ */
+export const supersededByRelease = <T extends { igdbGameId: number; type: string }>(
+	items: T[]
+): T[] => {
+	const released = new Set(
+		items.filter((item) => item.type === "released").map((item) => item.igdbGameId)
+	);
+	return items.filter(
+		(item) =>
+			(item.type === "release_soon" || item.type === "date_changed") &&
+			released.has(item.igdbGameId)
+	);
+};
+
 export const orderItems = <T extends { type: string }>(items: T[]): T[] =>
 	items
 		.map((item, index) => ({ item, index }))

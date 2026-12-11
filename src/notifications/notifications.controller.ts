@@ -62,7 +62,7 @@ export class NotificationsController {
 
 	@Delete()
 	@HttpCode(204)
-	@ApiOperation({ summary: "Delete all notifications" })
+	@ApiOperation({ summary: "Remove all notifications from the bell (hidden, not deleted)" })
 	@ApiResponse({ status: 204, description: "Cleared" })
 	clear(@Request() req) {
 		return this.notifications.clear(req.user.id);
@@ -70,8 +70,8 @@ export class NotificationsController {
 
 	@Delete(":id")
 	@HttpCode(204)
-	@ApiOperation({ summary: "Delete one notification" })
-	@ApiResponse({ status: 204, description: "Deleted (or already gone)" })
+	@ApiOperation({ summary: "Remove one notification from the bell (hidden, not deleted)" })
+	@ApiResponse({ status: 204, description: "Removed (or already gone)" })
 	remove(@Request() req, @Param("id") id: string) {
 		return this.notifications.remove(req.user.id, id);
 	}

@@ -2,6 +2,7 @@ import {
 	classifyDateChange,
 	GameSnapshot,
 	notificationsFor,
+	repeatsAnnouncement,
 	sameSnapshot,
 	snapshotOf,
 	yearEndShuffle,
@@ -184,6 +185,19 @@ describe("notificationsFor", () => {
 		expect(drafts[0].data).toMatchObject({ from: "15/01/2027", date: "04/12/2026" });
 	});
 
+	it("folds a date confirmed or announced on release day into the same \"out today\"", () => {
+		const confirmed = notificationsFor(
+			watched(month("2026-12-31", "December 2026")),
+			day("2026-12-04", "04/12/2026"),
+			NOW
+		);
+		expect(confirmed.map((d) => d.type)).toEqual(["released"]);
+		// « Earlier than planned » n'appartient qu'à une date avancée.
+		expect(confirmed[0].data).not.toHaveProperty("from");
+		const announced = notificationsFor(watched(none), day("2026-12-04", "04/12/2026"), NOW);
+		expect(announced.map((d) => d.type)).toEqual(["released"]);
+	});
+
 	it("still announces a release a pass or two late, not a week late", () => {
 		expect(notificationsFor(watched(day("2026-12-02", "02/12/2026")), day("2026-12-02", "02/12/2026"), NOW)[0]?.type).toBe("released");
 		expect(notificationsFor(watched(day("2026-11-25", "25/11/2026")), day("2026-11-25", "25/11/2026"), NOW)).toEqual([]);
@@ -225,6 +239,35 @@ describe("notificationsFor", () => {
 		expect(notificationsFor(watched(old), { ...old, metacritic: 83 }, NOW)).toEqual([]);
 		const far = month("2027-09-30", "September 2027");
 		expect(notificationsFor(watched(far), { ...far, metacritic: 70 }, NOW)).toEqual([]);
+	});
+});
+
+describe("repeatsAnnouncement", () => {
+	const draft = (type: string, iso: string) => ({
+		type: type as "released",
+		data: { releaseAt: `${iso}T00:00:00.000Z` },
+		dedupeKey: "k",
+	});
+	const past = (type: string, iso: string) => ({ type, releaseAt: new Date(`${iso}T00:00:00.000Z`) });
+
+	it("does not announce the same release twice when its date slips by a day", () => {
+		expect(repeatsAnnouncement(draft("released", "2026-12-12"), [past("released", "2026-12-11")])).toBe(true);
+		expect(repeatsAnnouncement(draft("release_soon", "2026-12-15"), [past("release_soon", "2026-12-14")])).toBe(true);
+	});
+
+	it("does not call an out-today game imminent again", () => {
+		expect(repeatsAnnouncement(draft("release_soon", "2026-12-12"), [past("released", "2026-12-11")])).toBe(true);
+	});
+
+	it("still says out today after out in a few days", () => {
+		expect(repeatsAnnouncement(draft("released", "2026-12-11"), [past("release_soon", "2026-12-11")])).toBe(false);
+	});
+
+	it("speaks again for a release that really moved, and ignores other notifications", () => {
+		expect(repeatsAnnouncement(draft("released", "2026-12-13"), [past("released", "2026-12-11")])).toBe(false);
+		expect(repeatsAnnouncement(draft("release_soon", "2026-12-11"), [])).toBe(false);
+		const change = { type: "date_changed" as const, data: { releaseAt: "2026-12-11T00:00:00.000Z" }, dedupeKey: "k" };
+		expect(repeatsAnnouncement(change, [past("released", "2026-12-11")])).toBe(false);
 	});
 });
 
